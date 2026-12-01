@@ -4,8 +4,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this repository is
 
-This is an archive of Anthropic's Claude Code CLI , not the live Anthropic
-repo. `src/` (~1,900 files, ~512K lines) is the archived leaked TypeScript
+This is an **old** archive of Anthropic's Claude Code CLI , not the live Anthropic
+repo. `src/` (~1,900 files, ~512K lines) is the archived TypeScript
 source, preserved as a read-only reference. There is no build/test workflow for
 `src/` itself — this repo's own development activity is documentation
 (`docs/`), the exploration MCP server (`mcp-server/`), and tooling around
@@ -16,9 +16,9 @@ branch. Contributions here are documentation, MCP server code, analysis, and exp
 
 ## Recording what we learn about the shipped binary
 
-`src/` is an **older snapshot** than whatever `claude` is installed. When they disagree,
-the binary wins. So we keep a running log of binary-derived findings in
-[`how-claude-works.md`](how-claude-works.md), sectioned by version.
+`src/` is a **much older snapshot** than whatever `claude` is installed. When they disagree, the binary wins. So we keep a running log of binary-derived findings in [`how-claude-works.md`](how-claude-works.md), sectioned by version
+
+Note that the longer `src/` has been frozen, the more the shipped binary has diverged.  As time goes on, be increasingly skeptical of `src/`.
 
 **Whenever you inspect the `claude` binary and learn something, append it to
 `how-claude-works.md` before you finish the turn.** This applies to any of:
@@ -122,11 +122,3 @@ elimination (notable flags: `PROACTIVE`, `KAIROS`, `BRIDGE_MODE`, `DAEMON`, `VOI
 `AGENT_TRIGGERS`, `MONITOR_TOOL`).
 
 You must read `Skill.md` now.
-
-### `mcp-server/`
-
-An MCP server (published to npm as `warrioraashuu-codemaster`) that exposes tools for exploring
-`src/` from any MCP client: `list_tools`, `list_commands`, `get_tool_source`,
-`get_command_source`, `read_source_file`, `search_source`, `list_directory`, `get_architecture`.
-It reads the source tree via the `CLAUDE_CODE_SRC_ROOT` env var. Supports stdio, HTTP, and SSE
-transports (`src/index.ts` for stdio/build entry, `src/http.js` for HTTP).
