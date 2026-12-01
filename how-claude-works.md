@@ -161,6 +161,33 @@ errors instead of showing flags when signed out):
 Related top-level flags 🔬: `--remote-control [name]`, `--teleport [session]`,
 `--cloud [description|session_id|url]`, `--environment <environment_id>`.
 
+#### "Remote Control disconnected … (code 4090)" — a newer connection took the session
+
+🔬 2026-12-01, strings in the installed 2.1.334 binary. Only one connection at a time may be
+the session's **worker** (the local process that executes it). Each time a worker registers,
+the server raises a counter, the **epoch**. A worker that still sends the old epoch gets
+HTTP 409 and closes its Remote Control link with internal code 4090. `src/` 2.1.88 calls this
+"epoch superseded (409)" and treats it as terminal: no automatic reconnect.
+
+The message depends on the reason the server gives with the 409:
+
+| Server reason | Text shown |
+|---|---|
+| `superseded_by_worker` | "another connection took over this session (usually another device or Claude Code session) — this device is standing down" |
+| `session_not_active` | "this session was ended or archived from another device or app" |
+| `organization_moved_away` | "this session moved to another region with its organization" |
+| `session_not_found` | "the server no longer reports this session — it may have been deleted from another device or app" |
+| `epoch_stale` | "the session worker registration went stale — no active worker holds it" |
+| (none) | "this connection is no longer the active worker for the session" |
+
+Neighbouring codes: 4091 "transport init failed", 4092 "connection dropped — no close reason
+from server".
+
+Only the remote link ends; the local session keeps running. Seen 2026-12-01 in a session on
+a flaky hotspot: after the notice the remote-only tools (`SendUserFile`, `FetchInboxMessage`)
+left the tool list and the scheduled loop kept firing locally. 🧪 Not established: what the
+other connection was.
+
 #### The bridge pointer — why `--continue` expires after 4 hours
 
 This is the most useful thing we worked out. 📦 `src/bridge/bridgePointer.ts`:
@@ -3051,3 +3078,61 @@ with no CLAUDE.md, Claude Code reads AGENTS.md instead", toggled under "Project 
 as project instructions.
 
 🧪 Full comparison across six coding agents: [memory-across-coding-agents.md](../../vegerot/ai-conversations/claude/memory-across-coding-agents.md).
+
+### `invoked_skills`: how loaded skill text survives compaction and resume
+
+Checked 2026-11-16 against 2.1.326.
+
+- 🗺️ `src/` (`bootstrap/state.ts`, `services/compact/compact.ts`, `utils/conversationRecovery.ts`):
+  every skill load (the `Skill` tool or a typed `/name`) stores name, path, full text, time, and
+  agent ID in an in-memory map. The key is `<agentId>:<name>`, so a second load of the same skill
+  replaces the first. Nothing is written to the transcript at load time.
+- At compaction the map becomes one `invoked_skills` attachment in the transcript: newest skill
+  first, each skill cut to 5,000 tokens, 25,000 tokens in total, skills over the total dropped.
+  Subagent skills stay out of the main session's attachment (📖 "Fixed skills invoked by subagents
+  incorrectly appearing in main session context after compaction").
+- On `--resume` the map is rebuilt from the `invoked_skills` attachments in the transcript.
+- 🧪 Real transcripts in `vegerot/ai-conversations`: attachment shape is
+  `{type, skills: [{name, path, content}]}`; `path` looks like `userSettings:sapling`,
+  `projectSettings:archive-conversation`, `bundled:claude-api`. `claude-api` was cut to exactly
+  20,000 characters and ends with "[... skill content truncated for compaction; use Read on the
+  skill path if you need the full text]". The 25,000-token total is not re-checked in 2.1.326.
+- 🔬 Drift from `src/`: the reminder text is now "The following skills were invoked EARLIER in this
+  session (before the conversation was compacted), not on the current turn. They are shown here
+  for context only so you remain aware of their guidelines." (`src/` said "Continue to follow
+  these guidelines"). 📖 Matches "Fixed skills invoked before auto-compaction being re-executed
+  against the next user message". The binary also builds an optional `mcpSkillEntries` field.
+- The terminal shows the attachment as "Skills restored (<names>)".
+- ⚠️ Not a usage log: a session that never compacted has no `invoked_skills` attachment. To list
+  skill use, read the `Skill` tool calls and `<command-name>` tags instead.
+
+## 2.1.329
+
+### Automatic Git context is not a model tool call 🔬📦📖
+
+Verified 2026-11-19 against the installed 2.1.329 executable and freshly fetched
+`claude-code` release notes (`688120e`, 2026-11-20 00:35 UTC). The source snapshot
+remains only a map, not proof of historical binary behavior.
+
+- 📦 `src/context.ts:36–148` assembles branch, default branch, status, five recent
+  commit subjects, and Git user identity as conversation context. This happens
+  outside the model's Read/Bash tool calls.
+- 🔬 Current binary confirms the assembly and its stable output labels:
+  `Current branch`, `Main branch`, `Git user`, `Status`, `Recent commits`.
+  It invokes Git status/log/config and resolves branch information separately.
+- 🔬 Current binary directly reads `.git/HEAD` and watches Git config and
+  `refs/remotes/origin/HEAD`. It also contains an `info/exclude` read while
+  preparing a local Git view. These are local implementation operations, not
+  proof of verbatim transmission of those files.
+- 📖 Current changelog confirms that Git status is given to Claude at session
+  start (including fixes to unavailable status and the first file's staged
+  marker), and describes changes to automatic Git-status execution frequency.
+- 🔬 The current PostToolUse payload schema includes both `tool_input` and
+  `tool_response`, consistent with `src/utils/hooks.ts:3460`. Passing those
+  values to a local hook does not prove that the hook uploads or retains them.
+
+Consequence: absence of a Read tool call cannot establish absence of local file
+access **or** absence of derived repository information in model context. A local
+file-open record does not, conversely, prove that the complete file was sent to
+an inference provider. To reconstruct an older incident, establish the deployed
+version and examine its actual records rather than attributing today's code to it.
